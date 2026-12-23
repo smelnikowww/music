@@ -106,6 +106,15 @@ foreach(bundled_library ${PLUGIN_BUNDLED_LIBRARIES})
     COMPONENT Runtime)
 endforeach(bundled_library)
 
+# Bundle libmpv and its Linux runtime dependencies for standalone playback.
+install(FILES
+  "${CMAKE_CURRENT_SOURCE_DIR}/libs/libmpv.so.2"
+  "${CMAKE_CURRENT_SOURCE_DIR}/libs/libmujs.so.3"
+  "${CMAKE_CURRENT_SOURCE_DIR}/libs/libsixel.so.1"
+  "${CMAKE_CURRENT_SOURCE_DIR}/libs/libXpresent.so.1"
+  DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  COMPONENT Runtime)
+
 # Copy the native assets provided by the hook/build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/linux/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"

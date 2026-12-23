@@ -15,9 +15,17 @@ import 'core/playback/playback_controller.dart';
 import 'ui/file_actions.dart';
 import 'ui/music_app.dart';
 
+String? _bundledLibmpvPath() {
+  if (!Platform.isLinux) return null;
+  final exeDir = File(Platform.resolvedExecutable).parent;
+  final candidate = File('${exeDir.path}/lib/libmpv.so.2');
+  if (candidate.existsSync()) return candidate.path;
+  return null;
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  MediaKit.ensureInitialized();
+  MediaKit.ensureInitialized(libmpv: _bundledLibmpvPath());
   final supportDir = await getApplicationSupportDirectory();
   final appDataDir = Directory('${supportDir.path}/music_data');
   await appDataDir.create(recursive: true);
