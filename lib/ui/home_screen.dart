@@ -1094,6 +1094,11 @@ class _MiniPlayerState extends State<_MiniPlayer> {
                         icon: const Icon(Icons.skip_next),
                         onPressed: playback.loading ? null : playback.next,
                       ),
+                      IconButton(
+                        tooltip: 'Закрыть плеер',
+                        icon: const Icon(Icons.close),
+                        onPressed: () => playback.stop(),
+                      ),
                     ],
                   ),
                 ),

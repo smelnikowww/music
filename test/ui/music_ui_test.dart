@@ -125,6 +125,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('track1'), findsOneWidget);
 
+    await tester.runAsync(() async {
+      await controller.playback.playAll(controller.service.library);
+    });
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Закрыть плеер'), findsOneWidget);
+    await tester.tap(find.byTooltip('Закрыть плеер'));
+    await tester.pumpAndSettle();
+    expect(controller.playback.hasTrack, isFalse);
+    expect(find.byTooltip('Закрыть плеер'), findsNothing);
+
     await tester.tap(find.byTooltip('Меню'));
     await tester.pumpAndSettle();
     expect(find.text('Проверить облако'), findsOneWidget);

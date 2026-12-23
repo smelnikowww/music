@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:music/core/playback/music_audio_handler.dart';
 import 'package:music/core/playback/playback_controller.dart';
@@ -51,5 +52,10 @@ void main() {
     expect(adapter.seekCalls, 1);
     await handler.stop();
     expect(controller.hasTrack, isFalse);
+    expect(handler.mediaItem.value, isNull);
+    expect(
+      handler.playbackState.value.processingState,
+      AudioProcessingState.idle,
+    );
   });
 }

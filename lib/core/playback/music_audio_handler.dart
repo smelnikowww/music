@@ -80,7 +80,7 @@ class MusicAudioHandler extends BaseAudioHandler {
           MediaControl.stop,
         ],
         systemActions: const {MediaAction.seek},
-        androidCompactActionIndices: const [0, 1, 2],
+        androidCompactActionIndices: const [0, 1, 3],
         processingState: processing,
         playing: controller.playing,
         updatePosition: controller.position,
