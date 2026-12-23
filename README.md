@@ -73,3 +73,13 @@ foreground service, уведомление, экран блокировки). С
 прогресс долгих операций через прогресс-оверлей. Бэкап создаёт выбранную
 папку/Музыка с README.md, config.7z и media/*.7z с прогресс-баром. PIN не
 используется; пароль 7z и PAT — в системном хранилище ОС.
+
+
+## Releases
+
+Готовые сборки лежат в `releases/1.0.0/`:
+
+- `music-1.0.0-android.apk` — Android APK (`arm64-v8a`, `x86_64`);
+- `music-1.0.0-linux-amd64.deb` — Debian/Ubuntu пакет (Ubuntu 24.04 x86_64);
+- `music-1.0.0-linux-amd64.tar.gz` — переносимый Linux-бандл с libmpv;
+- `SHA256SUMS.txt` — контрольные суммы.
