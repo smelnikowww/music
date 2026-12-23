@@ -128,6 +128,35 @@ void main() {
     },
   );
 
+  test('uncommitted local changes survive app restart via config.7z', () async {
+    if (sevenZip == null) {
+      markTestSkipped('7z is not installed');
+      return;
+    }
+    final a = await openDevice('restart');
+    await a.initialize(
+      repoUrl: remoteUrl,
+      branch: 'main',
+      token: '',
+      archivePassword: _password,
+    );
+    final file = File('${tempDir.path}/local.wav')
+      ..writeAsBytesSync(List.generate(400, (i) => i % 231));
+    final imported = await a.importTracks([file]);
+    await a.renameTrack(imported.single.id, 'Локальное имя');
+    await a.createFolder('Локальная папка');
+    // No commit/push: restart must still see the edited state.
+    final reopened = await openDevice('restart');
+    await reopened.openSession(archivePassword: _password, gitToken: '');
+    expect(reopened.library.track(imported.single.id)!.title, 'Локальное имя');
+    expect(
+      reopened.library.tree.any(
+        (e) => e.isFolder && e.name == 'Локальная папка',
+      ),
+      isTrue,
+    );
+  });
+
   test('pull conflict detection and takeCloud restore remote state', () async {
     if (sevenZip == null) {
       markTestSkipped('7z is not installed');

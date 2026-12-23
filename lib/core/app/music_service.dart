@@ -549,7 +549,7 @@ class MusicService {
         final archiveFile = File('${library.mediaDir.path}/$id.7z');
         await library.mediaDir.create(recursive: true);
         await AtomicFile.copy(tempArchive, archiveFile);
-        final title = fileName.endsWith('.$ext')
+        final title = fileName.toLowerCase().endsWith('.$ext')
             ? fileName.substring(0, fileName.length - ext.length - 1)
             : fileName;
         final meta = TrackMeta(
@@ -570,6 +570,7 @@ class MusicService {
           rethrow;
         }
         imported.add(meta);
+        await _writeConfigArchive(password);
         await markLocalDirty();
         done++;
         onProgress?.call(done, sources.length);
@@ -585,6 +586,7 @@ class MusicService {
   Future<MusicTreeEntry> createFolder(String name, {String? parentId}) async {
     _requireSession();
     final folder = await library.createFolder(name, parentId: parentId);
+    await _writeConfigArchive(_requireSecrets().archivePassword);
     await markLocalDirty();
     return folder;
   }
@@ -592,6 +594,7 @@ class MusicService {
   Future<void> renameFolder(String id, String newName) async {
     _requireSession();
     await library.renameFolder(id, newName);
+    await _writeConfigArchive(_requireSecrets().archivePassword);
     await markLocalDirty();
   }
 
@@ -599,18 +602,21 @@ class MusicService {
     _requireSession();
     final removed = await library.deleteFolder(id);
     await _deleteTrackFiles(removed);
+    await _writeConfigArchive(_requireSecrets().archivePassword);
     await markLocalDirty();
   }
 
   Future<void> renameTrack(String id, String newTitle) async {
     _requireSession();
     await library.renameTrack(id, newTitle);
+    await _writeConfigArchive(_requireSecrets().archivePassword);
     await markLocalDirty();
   }
 
   Future<void> moveTrack(String id, {String? targetFolderId}) async {
     _requireSession();
     await library.moveTrack(id, targetFolderId: targetFolderId);
+    await _writeConfigArchive(_requireSecrets().archivePassword);
     await markLocalDirty();
   }
 
@@ -618,6 +624,7 @@ class MusicService {
     _requireSession();
     final removed = await library.deleteTrack(id);
     await _deleteTrackFiles([removed]);
+    await _writeConfigArchive(_requireSecrets().archivePassword);
     await markLocalDirty();
   }
 
@@ -630,6 +637,7 @@ class MusicService {
       parentFolderId: parentFolderId,
       orderedIds: orderedIds,
     );
+    await _writeConfigArchive(_requireSecrets().archivePassword);
     await markLocalDirty();
   }
 

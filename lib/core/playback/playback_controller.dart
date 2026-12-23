@@ -37,7 +37,7 @@ class PlaybackController extends ChangeNotifier {
     );
     _subscriptions.add(
       player.completedStream.listen((completed) {
-        if (completed && !_loading && !_handlingCompleted) {
+        if (completed && hasTrack && !_loading && !_handlingCompleted) {
           _handlingCompleted = true;
           unawaited(next().whenComplete(() => _handlingCompleted = false));
         }
@@ -113,17 +113,23 @@ class PlaybackController extends ChangeNotifier {
     if (index == -1) {
       await _startQueue([track], shuffleMode: false);
     } else {
-      await _startQueue(order.sublist(index), shuffleMode: false);
+      await _startQueue(order, shuffleMode: false, startIndex: index);
     }
   }
 
   Future<void> _startQueue(
     List<TrackMeta> queue, {
     required bool shuffleMode,
+    int startIndex = 0,
   }) async {
     _queue = List.unmodifiable(queue);
     _shuffleMode = shuffleMode;
-    await _playIndex(0);
+    await _playIndex(startIndex);
+  }
+
+  bool hasAnyTrack(Iterable<String> ids) {
+    final target = ids.toSet();
+    return _queue.any((track) => target.contains(track.id));
   }
 
   Future<void> _playIndex(int index) async {
@@ -189,6 +195,7 @@ class PlaybackController extends ChangeNotifier {
   }
 
   Future<void> next() async {
+    if (!hasTrack) return;
     if (_index + 1 < _queue.length) {
       await _playIndex(_index + 1);
     } else {
@@ -216,6 +223,7 @@ class PlaybackController extends ChangeNotifier {
     await player.pause();
     _playing = false;
     _loading = false;
+    _error = null;
     _index = -1;
     _queue = const [];
     _position = Duration.zero;

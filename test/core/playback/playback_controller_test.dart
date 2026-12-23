@@ -99,8 +99,44 @@ void main() {
     expect(controller.queue.map((t) => t.id).length, 4);
   });
 
-  test('playFromTrack queues from selected track onward', () async {
-    final library = await makeLibrary();
+  test(
+    'playFromTrack keeps full queue so previous goes to earlier tracks',
+    () async {
+      final library = await makeLibrary();
+      final adapter = FakeAudioPlayerAdapter();
+      final controller = PlaybackController(
+        player: adapter,
+        extractTrack: (track, {protectedIds = const {}}) async =>
+            File('${tempDir.path}/${track.id}.mp3'),
+      );
+      addTearDown(controller.dispose);
+      await controller.playFromTrack(library.track('t3')!, library);
+      expect(controller.queue.map((t) => t.id).toList(), [
+        't2',
+        't1',
+        't3',
+        't4',
+      ]);
+      expect(controller.currentIndex, 2);
+      expect(adapter.opened.single, endsWith('/t3.mp3'));
+      await controller.previous();
+      expect(adapter.opened.last, endsWith('/t1.mp3'));
+      await controller.next();
+      expect(adapter.opened.last, endsWith('/t3.mp3'));
+    },
+  );
+
+  test('folders A(a), B(b): starting b then previous switches to a', () async {
+    final library = await MusicLibrary.load(
+      Directory('${tempDir.path}/two-folders'),
+      createIfMissing: true,
+    );
+    await library.createFolder('А');
+    final folderA = library.tree.single;
+    await library.addTrack(_track('a'), parentId: folderA.id);
+    await library.createFolder('Б');
+    final folderB = library.tree[1];
+    await library.addTrack(_track('b'), parentId: folderB.id);
     final adapter = FakeAudioPlayerAdapter();
     final controller = PlaybackController(
       player: adapter,
@@ -108,9 +144,18 @@ void main() {
           File('${tempDir.path}/${track.id}.mp3'),
     );
     addTearDown(controller.dispose);
-    await controller.playFromTrack(library.track('t3')!, library);
-    expect(controller.queue.map((t) => t.id).toList(), ['t3', 't4']);
-    expect(adapter.opened.single, endsWith('/t3.mp3'));
+
+    await controller.playFromTrack(library.track('a')!, library);
+    expect(adapter.opened.last, endsWith('/a.mp3'));
+    await controller.next();
+    expect(adapter.opened.last, endsWith('/b.mp3'));
+    await controller.previous();
+    expect(adapter.opened.last, endsWith('/a.mp3'));
+
+    await controller.playFromTrack(library.track('b')!, library);
+    expect(adapter.opened.last, endsWith('/b.mp3'));
+    await controller.previous();
+    expect(adapter.opened.last, endsWith('/a.mp3'));
   });
 
   test('extraction/open errors are reported without crashing', () async {

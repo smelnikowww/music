@@ -292,6 +292,10 @@ class AppController extends ChangeNotifier {
     _busy = true;
     notifyListeners();
     try {
+      final removedIds = service.library.trackIdsInFolder(id);
+      if (playback.hasAnyTrack(removedIds)) {
+        await playback.stop();
+      }
       await service.deleteFolder(id);
     } on MusicConfigException catch (error) {
       _lastError = error.message;
@@ -327,7 +331,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> deleteTrack(String id) async {
     try {
-      if (playback.currentTrack?.id == id) {
+      if (playback.hasAnyTrack([id])) {
         await playback.stop();
       }
       await service.deleteTrack(id);

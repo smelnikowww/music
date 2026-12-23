@@ -195,6 +195,24 @@ class MusicLibrary {
     return removed;
   }
 
+  Set<String> trackIdsInFolder(String folderId) {
+    final folder = _findFolder(_config.tree, folderId);
+    if (folder == null) return const {};
+    final ids = <String>{};
+    void visit(MusicTreeEntry entry) {
+      if (entry.isTrack) {
+        ids.add(entry.id);
+      } else {
+        for (final child in entry.children) {
+          visit(child);
+        }
+      }
+    }
+
+    visit(folder);
+    return ids;
+  }
+
   Future<TrackMeta> deleteTrack(String id) async {
     final meta = _config.tracks[id];
     if (meta == null) throw MusicConfigException('Трек не найден: $id');

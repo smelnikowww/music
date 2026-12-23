@@ -124,12 +124,12 @@ class GitClient implements GitOperations {
     await _run([
       'config',
       'user.name',
-      'Notes',
+      'Music',
     ], workingDirectory: repoDir.path);
     await _run([
       'config',
       'user.email',
-      'notes@local',
+      'music@local',
     ], workingDirectory: repoDir.path);
     await _run([
       'config',
