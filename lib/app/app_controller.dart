@@ -139,6 +139,7 @@ class AppController extends ChangeNotifier {
         branch: branch,
         token: token,
         archivePassword: password,
+        onProgress: _updateProgress,
       );
       _setupWarning = outcome.warning;
       _progress = null;

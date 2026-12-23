@@ -142,6 +142,7 @@ class GitClient implements GitOperations {
       'false',
     ], workingDirectory: repoDir.path);
 
+    onProgress?.call(const GitProgress(stage: 'Проверка удалённой ветки…'));
     final heads = await lsRemoteHeads(
       remoteUrl: remoteUrl,
       auth: auth,
@@ -155,6 +156,7 @@ class GitClient implements GitOperations {
         repoDir: repoDir,
         onProgress: onProgress,
       );
+      onProgress?.call(const GitProgress(stage: 'Обновление файлов…'));
       final remoteSha = await remoteHead(branch, repoDir: repoDir);
       if (remoteSha != null) {
         await _run([

@@ -131,6 +131,7 @@ class GitBridge(private val progressChannel: MethodChannel? = null) {
                     .setDirectory(dir)
                     .setBranch(branch)
                     .setCloneAllBranches(false)
+                    .setProgressMonitor(progressMonitor())
                 if (cp != null) clone.setCredentialsProvider(cp)
                 val git = clone.call()
                 try {

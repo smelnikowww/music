@@ -234,6 +234,15 @@ class _ProgressCard extends StatelessWidget {
           progress.stage,
           style: const TextStyle(color: Color(0xFF666666), fontSize: 13),
         ),
+        if (progress.detail != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            progress.detail!,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Color(0xFF888888), fontSize: 11),
+          ),
+        ],
       ],
     );
   }

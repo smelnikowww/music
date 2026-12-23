@@ -148,6 +148,7 @@ class MusicService {
     required String branch,
     required String token,
     required String archivePassword,
+    GitProgressCallback? onProgress,
   }) async {
     final trimmedUrl = repoUrl.trim();
     final trimmedBranch = branch.trim().isEmpty
@@ -180,11 +181,13 @@ class MusicService {
     );
     final auth = token.isEmpty ? null : GitAuth(token: token);
 
+    onProgress?.call(const GitProgress(stage: 'Получение данных из Git…'));
     await git.initLocalRepository(
       repoDir: repoDir,
       remoteUrl: trimmedUrl,
       branch: trimmedBranch,
       auth: auth,
+      onProgress: onProgress,
     );
 
     await stateDir.create(recursive: true);
@@ -201,10 +204,16 @@ class MusicService {
         message: 'Initial music library',
       );
       if (committed) {
-        await git.push(repoDir: repoDir, branch: trimmedBranch, auth: auth);
+        await git.push(
+          repoDir: repoDir,
+          branch: trimmedBranch,
+          auth: auth,
+          onProgress: onProgress,
+        );
       }
       _library = library;
     } else {
+      onProgress?.call(const GitProgress(stage: 'Загрузка config.7z…'));
       await _extractConfigArchive(archivePassword);
       _library = await MusicLibrary.load(repoDir, configDirectory: stateDir);
     }

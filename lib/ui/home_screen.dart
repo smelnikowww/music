@@ -1024,114 +1024,122 @@ class _MiniPlayerState extends State<_MiniPlayer> {
             );
         return Material(
           color: const Color(0xFFF4F4F4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (playback.loading) const LinearProgressIndicator(minHeight: 2),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 6, 8, 2),
-                child: Row(
-                  children: [
-                    const Icon(Icons.music_note, color: Color(0xFFD94F3D)),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            track.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          Text(
-                            playback.loading
-                                ? 'Подготовка трека…'
-                                : (playback.error ??
-                                      (track.artist.isEmpty
-                                          ? track.name
-                                          : track.artist)),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: playback.error != null
-                                  ? const Color(0xFFB3261E)
-                                  : const Color(0xFF777777),
+          child: SafeArea(
+            top: false,
+            left: false,
+            right: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (playback.loading)
+                  const LinearProgressIndicator(minHeight: 2),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 8, 2),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.music_note, color: Color(0xFFD94F3D)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              track.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
-                        ],
+                            Text(
+                              playback.loading
+                                  ? 'Подготовка трека…'
+                                  : (playback.error ??
+                                        (track.artist.isEmpty
+                                            ? track.name
+                                            : track.artist)),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: playback.error != null
+                                    ? const Color(0xFFB3261E)
+                                    : const Color(0xFF777777),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    if (playback.shuffleMode)
-                      const Padding(
-                        padding: EdgeInsets.only(right: 4),
-                        child: Icon(Icons.shuffle, size: 18),
+                      if (playback.shuffleMode)
+                        const Padding(
+                          padding: EdgeInsets.only(right: 4),
+                          child: Icon(Icons.shuffle, size: 18),
+                        ),
+                      IconButton(
+                        tooltip: 'Предыдущий',
+                        icon: const Icon(Icons.skip_previous),
+                        onPressed: playback.loading ? null : playback.previous,
                       ),
-                    IconButton(
-                      tooltip: 'Предыдущий',
-                      icon: const Icon(Icons.skip_previous),
-                      onPressed: playback.loading ? null : playback.previous,
-                    ),
-                    IconButton(
-                      tooltip: playback.playing ? 'Пауза' : 'Играть',
-                      icon: Icon(
-                        playback.playing ? Icons.pause : Icons.play_arrow,
-                      ),
-                      onPressed: playback.loading
-                          ? null
-                          : playback.togglePlayPause,
-                    ),
-                    IconButton(
-                      tooltip: 'Следующий',
-                      icon: const Icon(Icons.skip_next),
-                      onPressed: playback.loading ? null : playback.next,
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Row(
-                  children: [
-                    Text(
-                      _format(Duration(milliseconds: currentMs.round())),
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Color(0xFF777777),
-                      ),
-                    ),
-                    Expanded(
-                      child: Slider(
-                        value: currentMs,
-                        min: 0,
-                        max: maxMs,
-                        onChanged: durationMs <= 0
+                      IconButton(
+                        tooltip: playback.playing ? 'Пауза' : 'Играть',
+                        icon: Icon(
+                          playback.playing ? Icons.pause : Icons.play_arrow,
+                        ),
+                        onPressed: playback.loading
                             ? null
-                            : (value) {
-                                setState(() => _dragValue = value);
-                              },
-                        onChangeEnd: durationMs <= 0
-                            ? null
-                            : (value) {
-                                setState(() => _dragValue = null);
-                                playback.seek(
-                                  Duration(milliseconds: value.round()),
-                                );
-                              },
+                            : playback.togglePlayPause,
                       ),
-                    ),
-                    Text(
-                      _format(Duration(milliseconds: durationMs)),
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Color(0xFF777777),
+                      IconButton(
+                        tooltip: 'Следующий',
+                        icon: const Icon(Icons.skip_next),
+                        onPressed: playback.loading ? null : playback.next,
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    children: [
+                      Text(
+                        _format(Duration(milliseconds: currentMs.round())),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF777777),
+                        ),
+                      ),
+                      Expanded(
+                        child: Slider(
+                          value: currentMs,
+                          min: 0,
+                          max: maxMs,
+                          onChanged: durationMs <= 0
+                              ? null
+                              : (value) {
+                                  setState(() => _dragValue = value);
+                                },
+                          onChangeEnd: durationMs <= 0
+                              ? null
+                              : (value) {
+                                  setState(() => _dragValue = null);
+                                  playback.seek(
+                                    Duration(milliseconds: value.round()),
+                                  );
+                                },
+                        ),
+                      ),
+                      Text(
+                        _format(Duration(milliseconds: durationMs)),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF777777),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       },

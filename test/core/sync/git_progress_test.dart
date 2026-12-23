@@ -19,6 +19,20 @@ class _ProgressRunner implements GitRunner {
     void Function(String line)? onStderrLine,
   }) async {
     final command = args.first;
+    if (command == 'ls-remote') {
+      return const GitProcessResult(
+        exitCode: 0,
+        stdout: 'abc123\trefs/heads/main\n',
+        stderr: '',
+      );
+    }
+    if (command == 'rev-parse') {
+      return const GitProcessResult(
+        exitCode: 0,
+        stdout: 'abc123\n',
+        stderr: '',
+      );
+    }
     for (final line in linesByCommand[command] ?? const <String>[]) {
       onStderrLine?.call(line);
     }
@@ -55,5 +69,30 @@ void main() {
     );
     expect(pushProgress.first.stage, 'Отправка в Git…');
     expect(pushProgress.first.fraction, closeTo(0.37, 0.001));
+  });
+
+  test('initial repository fetch reports progress stages', () async {
+    final runner = _ProgressRunner({
+      'fetch': ['Receiving objects:  64% (64/100), 2.00 MiB | 2.00 MiB/s'],
+    });
+    final client = GitClient(runner: runner);
+    final temp = await Directory.systemTemp.createTemp('music_git_init_');
+    addTearDown(() => temp.delete(recursive: true));
+    final progress = <GitProgress>[];
+    await client.initLocalRepository(
+      repoDir: Directory('${temp.path}/repo'),
+      remoteUrl: 'https://example.invalid/music.git',
+      branch: 'main',
+      onProgress: progress.add,
+    );
+    expect(progress.any((p) => p.stage == 'Проверка удалённой ветки…'), isTrue);
+    expect(progress.any((p) => p.stage == 'Получение данных из Git…'), isTrue);
+    expect(
+      progress.any(
+        (p) => p.stage == 'Получение данных из Git…' && p.fraction == 0.64,
+      ),
+      isTrue,
+    );
+    expect(progress.any((p) => p.stage == 'Обновление файлов…'), isTrue);
   });
 }
