@@ -1,0 +1,5 @@
+-keep class com.smelnikowww.music.** { *; }
+-keep class io.flutter.** { *; }
+-keep class com.ryanheise.audioservice.** { *; }
+-keep class org.eclipse.jgit.** { *; }
+-dontwarn org.eclipse.jgit.**

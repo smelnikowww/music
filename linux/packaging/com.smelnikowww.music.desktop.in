@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Музыка
+Comment=Local-first музыкальная библиотека
+Exec=@EXEC@
+Icon=music
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=com.smelnikowww.music
