@@ -45,7 +45,12 @@ android {
 }
 
 dependencies {
-    implementation("org.eclipse.jgit:org.eclipse.jgit:6.10.0.202406032230-r")
+    // JGit 6.10 patched for Android: InflaterInputStream.close() must not end
+    // inflaters shared through JGit's InflaterCache (see android/jgit-patch).
+    implementation(files("libs/org.eclipse.jgit-6.10.0-android.jar"))
+    implementation("com.googlecode.javaewah:JavaEWAH:1.2.3")
+    implementation("org.slf4j:slf4j-api:1.7.36")
+    implementation("commons-codec:commons-codec:1.17.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation("androidx.documentfile:documentfile:1.1.0")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
