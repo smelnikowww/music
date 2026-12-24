@@ -282,14 +282,22 @@ class GitClient implements GitOperations {
     return result.stdout.trim().isNotEmpty;
   }
 
+  @override
   Future<List<GitCommit>> remoteCommits({
     required Directory repoDir,
     required String branch,
     GitAuth? auth,
     int limit = 50,
+    GitProgressCallback? onProgress,
   }) async {
     await validateBranchName(branch);
-    await fetch(branch: branch, auth: auth, repoDir: repoDir);
+    onProgress?.call(const GitProgress(stage: 'Получение истории из Git…'));
+    await fetch(
+      branch: branch,
+      auth: auth,
+      repoDir: repoDir,
+      onProgress: onProgress,
+    );
     final remote = await remoteHead(branch, repoDir: repoDir);
     if (remote == null) {
       throw GitException(

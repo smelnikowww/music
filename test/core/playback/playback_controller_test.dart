@@ -172,4 +172,68 @@ void main() {
     expect(controller.playing, isFalse);
     expect(controller.error, contains('Не удалось открыть трек'));
   });
+
+  test(
+    'mode buttons switch next-track selection sequentially and shuffled',
+    () async {
+      final library = await makeLibrary();
+      final adapter = FakeAudioPlayerAdapter();
+      final controller = PlaybackController(
+        player: adapter,
+        extractTrack: (track, {protectedIds = const {}}) async =>
+            File('${tempDir.path}/${track.id}.mp3'),
+      );
+      addTearDown(controller.dispose);
+      await controller.playFromTrack(library.track('t1')!, library);
+      expect(controller.mode, PlaybackMode.sequential);
+      expect(controller.currentTrack!.id, 't1');
+      await controller.setMode(PlaybackMode.shuffle, library);
+      expect(controller.mode, PlaybackMode.shuffle);
+      expect(controller.currentTrack!.id, 't1');
+      expect(controller.currentIndex, 0);
+      expect(controller.queue.map((t) => t.id).toSet(), {
+        't1',
+        't2',
+        't3',
+        't4',
+      });
+      await controller.setMode(PlaybackMode.sequential, library);
+      expect(controller.mode, PlaybackMode.sequential);
+      expect(controller.currentTrack!.id, 't1');
+      expect(controller.queue.map((t) => t.id).toList(), [
+        't2',
+        't1',
+        't3',
+        't4',
+      ]);
+      expect(controller.currentIndex, 1);
+    },
+  );
+
+  test(
+    'repeat current track replays it on completion and can be toggled',
+    () async {
+      final library = await makeLibrary();
+      final adapter = FakeAudioPlayerAdapter();
+      final controller = PlaybackController(
+        player: adapter,
+        extractTrack: (track, {protectedIds = const {}}) async =>
+            File('${tempDir.path}/${track.id}.mp3'),
+      );
+      addTearDown(controller.dispose);
+      await controller.playFromTrack(library.track('t1')!, library);
+      controller.setRepeatCurrent(true);
+      expect(controller.repeatCurrent, isTrue);
+      final before = adapter.opened.length;
+      adapter.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(controller.currentTrack!.id, 't1');
+      expect(adapter.opened.length, before + 1);
+      expect(adapter.opened.last, endsWith('/t1.mp3'));
+      controller.setRepeatCurrent(false);
+      adapter.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(controller.currentTrack!.id, 't3');
+    },
+  );
 }

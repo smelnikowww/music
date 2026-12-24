@@ -7,8 +7,10 @@ import 'package:permission_handler/permission_handler.dart';
 import '../app/app_controller.dart';
 import '../core/playback/playback_controller.dart';
 import '../core/state/music_config.dart';
+import '../core/state/music_library.dart';
 import '../core/sync/git_models.dart';
 import 'file_actions.dart';
+import 'remote_commits_dialog.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -30,6 +32,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _dialogVisible = false;
   bool _setupWarningShown = false;
   String? _conflictKeyShown;
+  String _lastPlaybackKey = '';
 
   AppController get controller => widget.controller;
   PlaybackController get playback => controller.playback;
@@ -38,12 +41,22 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     controller.addListener(_onControllerChanged);
+    playback.addListener(_onPlaybackChanged);
   }
 
   @override
   void dispose() {
     controller.removeListener(_onControllerChanged);
+    playback.removeListener(_onPlaybackChanged);
     super.dispose();
+  }
+
+  void _onPlaybackChanged() {
+    if (!mounted) return;
+    final key = '${playback.currentTrack?.id}|${playback.playing}';
+    if (key == _lastPlaybackKey) return;
+    _lastPlaybackKey = key;
+    setState(() {});
   }
 
   void _onControllerChanged() {
@@ -451,6 +464,13 @@ class _HomeScreenState extends State<HomeScreen> {
     if (confirmed == true) await controller.pull();
   }
 
+  Future<void> _showRemoteCommits() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => RemoteCommitsDialog(controller: controller),
+    );
+  }
+
   Future<void> _createBackup() async {
     final destination = await widget.fileActions.pickBackupDestination();
     if (destination == null) return;
@@ -658,13 +678,15 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               Expanded(
                 child: ListTile(
+                  selected: isCurrent,
+                  selectedTileColor: const Color(0x14D94F3D),
                   contentPadding: EdgeInsets.only(
                     left: 8.0 + depth * 14,
                     right: 4,
                   ),
                   leading: Icon(
                     isCurrent && playback.playing
-                        ? Icons.volume_up
+                        ? Icons.graphic_eq
                         : Icons.music_note,
                     color: isCurrent
                         ? const Color(0xFFD94F3D)
@@ -725,16 +747,6 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
   }
 
-  Future<void> _playAll() async {
-    await _ensureNotificationPermission();
-    await playback.playAll(controller.service.library);
-  }
-
-  Future<void> _shuffleAll() async {
-    await _ensureNotificationPermission();
-    await playback.shuffleAll(controller.service.library);
-  }
-
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -742,7 +754,6 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context, _) {
         final library = controller.service.library;
         final tree = library.tree;
-        final hasTracks = library.allTracks.isNotEmpty;
         return Stack(
           children: [
             Scaffold(
@@ -765,6 +776,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     icon: const Icon(Icons.cloud_download_outlined),
                     onPressed: controller.busy ? null : _confirmPull,
                   ),
+                  IconButton(
+                    tooltip: 'История коммитов',
+                    icon: const Icon(Icons.history),
+                    onPressed: controller.busy ? null : _showRemoteCommits,
+                  ),
                   PopupMenuButton<String>(
                     tooltip: 'Меню',
                     onSelected: (value) {
@@ -775,6 +791,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           _trimHistory();
                         case 'backup':
                           _createBackup();
+                        case 'commits':
+                          _showRemoteCommits();
                         case 'wipe':
                           _wipeAllData();
                       }
@@ -791,6 +809,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       PopupMenuItem(
                         value: 'backup',
                         child: Text('Сохранить бэкап'),
+                      ),
+                      PopupMenuItem(
+                        value: 'commits',
+                        child: Text('История коммитов'),
                       ),
                       PopupMenuItem(
                         value: 'wipe',
@@ -852,22 +874,6 @@ class _HomeScreenState extends State<HomeScreen> {
                       scrollDirection: Axis.horizontal,
                       child: Row(
                         children: [
-                          FilledButton.icon(
-                            onPressed: controller.busy || !hasTracks
-                                ? null
-                                : _playAll,
-                            icon: const Icon(Icons.play_arrow),
-                            label: const Text('Играть всё'),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton.icon(
-                            onPressed: controller.busy || !hasTracks
-                                ? null
-                                : _shuffleAll,
-                            icon: const Icon(Icons.shuffle),
-                            label: const Text('Перемешать'),
-                          ),
-                          const SizedBox(width: 8),
                           TextButton.icon(
                             onPressed: controller.busy
                                 ? null
@@ -930,7 +936,10 @@ class _HomeScreenState extends State<HomeScreen> {
                             children: _buildLevel(tree, 0, null),
                           ),
                   ),
-                  _MiniPlayer(playback: playback),
+                  _MiniPlayer(
+                    playback: playback,
+                    library: controller.service.library,
+                  ),
                 ],
               ),
             ),
@@ -989,8 +998,9 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 class _MiniPlayer extends StatefulWidget {
-  const _MiniPlayer({required this.playback});
+  const _MiniPlayer({required this.playback, required this.library});
   final PlaybackController playback;
+  final MusicLibrary library;
 
   @override
   State<_MiniPlayer> createState() => _MiniPlayerState();
@@ -1003,6 +1013,28 @@ class _MiniPlayerState extends State<_MiniPlayer> {
     final minutes = d.inMinutes.remainder(60).toString().padLeft(2, '0');
     final seconds = d.inSeconds.remainder(60).toString().padLeft(2, '0');
     return '$minutes:$seconds';
+  }
+
+  Widget _modeButton({
+    required IconData icon,
+    required String tooltip,
+    required bool active,
+    required VoidCallback onPressed,
+  }) {
+    return IconButton(
+      tooltip: tooltip,
+      icon: Icon(icon, size: 19),
+      onPressed: onPressed,
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+      style: IconButton.styleFrom(
+        foregroundColor: active
+            ? const Color(0xFFD94F3D)
+            : const Color(0xFF888888),
+        backgroundColor: active ? const Color(0x1FD94F3D) : null,
+      ),
+    );
   }
 
   @override
@@ -1070,11 +1102,6 @@ class _MiniPlayerState extends State<_MiniPlayer> {
                           ],
                         ),
                       ),
-                      if (playback.shuffleMode)
-                        const Padding(
-                          padding: EdgeInsets.only(right: 4),
-                          child: Icon(Icons.shuffle, size: 18),
-                        ),
                       IconButton(
                         tooltip: 'Предыдущий',
                         icon: const Icon(Icons.skip_previous),
@@ -1103,9 +1130,38 @@ class _MiniPlayerState extends State<_MiniPlayer> {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  padding: const EdgeInsets.fromLTRB(4, 0, 12, 2),
                   child: Row(
                     children: [
+                      _modeButton(
+                        icon: Icons.playlist_play,
+                        tooltip: 'Играть по порядку',
+                        active: playback.mode == PlaybackMode.sequential,
+                        onPressed: () => unawaited(
+                          playback.setMode(
+                            PlaybackMode.sequential,
+                            widget.library,
+                          ),
+                        ),
+                      ),
+                      _modeButton(
+                        icon: Icons.shuffle,
+                        tooltip: 'Случайный порядок',
+                        active: playback.mode == PlaybackMode.shuffle,
+                        onPressed: () => unawaited(
+                          playback.setMode(
+                            PlaybackMode.shuffle,
+                            widget.library,
+                          ),
+                        ),
+                      ),
+                      _modeButton(
+                        icon: Icons.repeat_one,
+                        tooltip: 'Повторять трек',
+                        active: playback.repeatCurrent,
+                        onPressed: playback.toggleRepeatCurrent,
+                      ),
+                      const SizedBox(width: 2),
                       Text(
                         _format(Duration(milliseconds: currentMs.round())),
                         style: const TextStyle(

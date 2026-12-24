@@ -23,6 +23,14 @@ abstract interface class GitOperations {
 
   Future<String?> remoteHead(String branch, {required Directory repoDir});
 
+  Future<List<GitCommit>> remoteCommits({
+    required Directory repoDir,
+    required String branch,
+    GitAuth? auth,
+    int limit = 50,
+    GitProgressCallback? onProgress,
+  });
+
   Future<SyncSnapshot> fetchAndInspect({
     required Directory repoDir,
     required String branch,

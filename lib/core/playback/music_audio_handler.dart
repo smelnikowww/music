@@ -20,7 +20,7 @@ class MusicAudioHandler extends BaseAudioHandler {
     final now = DateTime.now();
     final track = controller.currentTrack;
     final key =
-        '${track?.id}|${controller.playing}|${controller.loading}|${controller.error}|${controller.queue.length}';
+        '${track?.id}|${controller.playing}|${controller.loading}|${controller.error}|${controller.queue.length}|${controller.mode.name}|${controller.repeatCurrent}';
     if (key != _lastStateKey ||
         now.difference(_lastSync) >= const Duration(milliseconds: 800)) {
       _sync(force: false);
@@ -31,7 +31,7 @@ class MusicAudioHandler extends BaseAudioHandler {
     _lastSync = DateTime.now();
     final track = controller.currentTrack;
     _lastStateKey =
-        '${track?.id}|${controller.playing}|${controller.loading}|${controller.error}|${controller.queue.length}';
+        '${track?.id}|${controller.playing}|${controller.loading}|${controller.error}|${controller.queue.length}|${controller.mode.name}|${controller.repeatCurrent}';
     final queueIds = controller.queue.map((t) => t.id).toList();
     if (force || queueIds.join('|') != _lastQueueIds.join('|')) {
       _lastQueueIds = queueIds;
@@ -92,6 +92,9 @@ class MusicAudioHandler extends BaseAudioHandler {
         shuffleMode: controller.shuffleMode
             ? AudioServiceShuffleMode.all
             : AudioServiceShuffleMode.none,
+        repeatMode: controller.repeatCurrent
+            ? AudioServiceRepeatMode.one
+            : AudioServiceRepeatMode.none,
         errorMessage: controller.error,
       ),
     );

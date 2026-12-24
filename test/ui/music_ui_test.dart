@@ -8,8 +8,10 @@ import 'package:music/core/archive/seven_zip.dart';
 import 'package:music/core/archive/seven_zip_locator.dart';
 import 'package:music/core/playback/playback_controller.dart';
 import 'package:music/core/sync/git_client.dart';
+import 'package:music/core/sync/git_models.dart';
 import 'package:music/ui/file_actions.dart';
 import 'package:music/ui/music_app.dart';
+import 'package:music/ui/remote_commits_dialog.dart';
 
 import '../helpers/fake_audio_player.dart';
 import '../helpers/git_fixtures.dart';
@@ -85,6 +87,63 @@ void main() {
     expect(find.text('Подключиться'), findsOneWidget);
   });
 
+  testWidgets('remote commits dialog renders newest first and retries', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final controller = await makeController(
+      tester,
+      Directory('${tempDir.path}/commits-device'),
+    );
+    final commits = [
+      GitCommit(
+        sha: 'b' * 40,
+        shortSha: 'bbbbbbb',
+        author: 'Alice',
+        date: DateTime.utc(2026, 12, 20, 12, 30, 45),
+        subject: 'Newest commit',
+      ),
+      GitCommit(
+        sha: 'a' * 40,
+        shortSha: 'aaaaaaa',
+        author: 'Bob',
+        date: DateTime.utc(2026, 12, 19, 8, 5, 4),
+        subject: 'Older commit',
+      ),
+    ];
+    var fail = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RemoteCommitsDialog(
+          controller: controller,
+          loader: () async {
+            if (fail) {
+              throw const GitException(GitErrorCode.network, 'network');
+            }
+            return commits;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Newest commit'), findsOneWidget);
+    expect(find.text('Older commit'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Newest commit')).dy,
+      lessThan(tester.getTopLeft(find.text('Older commit')).dy),
+    );
+    expect(find.textContaining('· Alice'), findsOneWidget);
+    expect(find.textContaining(':45'), findsOneWidget);
+
+    fail = true;
+    await tester.tap(find.text('Обновить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Нет связи с Git-репозиторием.'), findsOneWidget);
+  });
+
   testWidgets('home screen shows library tree, controls and menu', (
     tester,
   ) async {
@@ -118,8 +177,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Музыка'), findsOneWidget);
-    expect(find.text('Играть всё'), findsOneWidget);
-    expect(find.text('Перемешать'), findsOneWidget);
+    expect(find.text('Играть всё'), findsNothing);
+    expect(find.text('Перемешать'), findsNothing);
     expect(find.text('Альбомы'), findsOneWidget);
     await tester.tap(find.text('Альбомы'));
     await tester.pumpAndSettle();
@@ -130,6 +189,23 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(find.byTooltip('Закрыть плеер'), findsOneWidget);
+    expect(find.byTooltip('Играть по порядку'), findsOneWidget);
+    expect(find.byTooltip('Случайный порядок'), findsOneWidget);
+    expect(find.byTooltip('Повторять трек'), findsOneWidget);
+    final trackId = controller.service.library.tracks.keys.first;
+    final trackTile = tester.widget<ListTile>(
+      find.descendant(
+        of: find.byKey(ValueKey('track-item:$trackId')),
+        matching: find.byType(ListTile),
+      ),
+    );
+    expect(trackTile.selected, isTrue);
+    await tester.tap(find.byTooltip('Случайный порядок'));
+    await tester.pumpAndSettle();
+    expect(controller.playback.shuffleMode, isTrue);
+    await tester.tap(find.byTooltip('Повторять трек'));
+    await tester.pumpAndSettle();
+    expect(controller.playback.repeatCurrent, isTrue);
     await tester.tap(find.byTooltip('Закрыть плеер'));
     await tester.pumpAndSettle();
     expect(controller.playback.hasTrack, isFalse);

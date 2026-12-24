@@ -332,6 +332,20 @@ class MusicService {
     await AtomicFile.writeString(readmeFile, defaultMusicReadme);
   }
 
+  Future<List<GitCommit>> remoteCommits({
+    int limit = 50,
+    GitProgressCallback? onProgress,
+  }) async {
+    _requireSession();
+    return git.remoteCommits(
+      repoDir: repoDir,
+      branch: settings.branch,
+      auth: _auth,
+      limit: limit,
+      onProgress: onProgress,
+    );
+  }
+
   Future<SyncSnapshot> checkRemote({GitProgressCallback? onProgress}) async {
     _requireSession();
     return git.fetchAndInspect(

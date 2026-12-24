@@ -111,6 +111,16 @@ void main() {
       expect(b.library.tracks, hasLength(2));
       expect(b.library.playOrder().map((t) => t.id), contains(firstId));
 
+      // Fresh remote history is fetched, newest first.
+      final historyProgress = <GitProgress>[];
+      final history = await b.remoteCommits(onProgress: historyProgress.add);
+      expect(history, isNotEmpty);
+      expect(history.first.subject, 'Update music');
+      expect(historyProgress, isNotEmpty);
+      for (var i = 1; i < history.length; i++) {
+        expect(history[i - 1].date.isBefore(history[i].date), isFalse);
+      }
+
       // Local backup creates chosen/Музыка with config, README and media.
       final backupProgress = <String>[];
       final backupPath = await b.createBackup(

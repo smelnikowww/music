@@ -8,6 +8,8 @@ import '../state/music_config.dart';
 import '../state/music_library.dart';
 import 'audio_player_adapter.dart';
 
+enum PlaybackMode { sequential, shuffle }
+
 typedef ExtractTrackCallback = Future<File> Function(
   TrackMeta track, {
   Set<String> protectedIds,
@@ -39,7 +41,10 @@ class PlaybackController extends ChangeNotifier {
       player.completedStream.listen((completed) {
         if (completed && hasTrack && !_loading && !_handlingCompleted) {
           _handlingCompleted = true;
-          unawaited(next().whenComplete(() => _handlingCompleted = false));
+          final action = _repeatCurrent && _index >= 0
+              ? _playIndex(_index)
+              : next();
+          unawaited(action.whenComplete(() => _handlingCompleted = false));
         }
       }),
     );
@@ -57,7 +62,8 @@ class PlaybackController extends ChangeNotifier {
 
   List<TrackMeta> _queue = const [];
   int _index = -1;
-  bool _shuffleMode = false;
+  PlaybackMode _mode = PlaybackMode.sequential;
+  bool _repeatCurrent = false;
   bool _playing = false;
   bool _loading = false;
   final bool _buffering = false;
@@ -69,7 +75,9 @@ class PlaybackController extends ChangeNotifier {
 
   List<TrackMeta> get queue => List.unmodifiable(_queue);
   int get currentIndex => _index;
-  bool get shuffleMode => _shuffleMode;
+  PlaybackMode get mode => _mode;
+  bool get shuffleMode => _mode == PlaybackMode.shuffle;
+  bool get repeatCurrent => _repeatCurrent;
   bool get playing => _playing;
   bool get loading => _loading;
   bool get buffering => _buffering;
@@ -83,12 +91,77 @@ class PlaybackController extends ChangeNotifier {
   Future<void> playAll(MusicLibrary library) async {
     final order = library.playOrder();
     if (order.isEmpty) return;
-    await _startQueue(order, shuffleMode: false);
+    _mode = PlaybackMode.sequential;
+    await _startQueue(order);
   }
 
   Future<void> shuffleAll(MusicLibrary library) async {
     final order = library.playOrder();
     if (order.isEmpty) return;
+    _mode = PlaybackMode.shuffle;
+    await _startQueue(_shuffled(order));
+  }
+
+  Future<void> playFromTrack(TrackMeta track, MusicLibrary library) async {
+    final order = library.playOrder();
+    if (_mode == PlaybackMode.shuffle) {
+      final queue = _shuffled(order);
+      final index = queue.indexWhere((item) => item.id == track.id);
+      if (index > 0) {
+        final current = queue.removeAt(index);
+        queue.insert(0, current);
+      }
+      if (queue.isEmpty) {
+        await _startQueue([track]);
+      } else {
+        await _startQueue(queue);
+      }
+      return;
+    }
+    final index = order.indexWhere((item) => item.id == track.id);
+    if (index == -1) {
+      await _startQueue([track]);
+    } else {
+      await _startQueue(order, startIndex: index);
+    }
+  }
+
+  Future<void> setMode(PlaybackMode mode, MusicLibrary library) async {
+    if (_mode == mode) return;
+    _mode = mode;
+    final track = currentTrack;
+    if (track != null && _index >= 0 && _index < _queue.length) {
+      if (mode == PlaybackMode.sequential) {
+        final order = library.playOrder();
+        final index = order.indexWhere((item) => item.id == track.id);
+        _queue = List.unmodifiable(order);
+        _index = index == -1 ? 0 : index;
+      } else {
+        final shuffled = _shuffled(library.playOrder());
+        final index = shuffled.indexWhere((item) => item.id == track.id);
+        if (index > 0) {
+          final current = shuffled.removeAt(index);
+          shuffled.insert(0, current);
+        }
+        _queue = List.unmodifiable(shuffled);
+        _index = 0;
+      }
+      notifyListeners();
+      if (!_loading) _prefetchNext(_index);
+    } else {
+      notifyListeners();
+    }
+  }
+
+  void setRepeatCurrent(bool enabled) {
+    if (_repeatCurrent == enabled) return;
+    _repeatCurrent = enabled;
+    notifyListeners();
+  }
+
+  void toggleRepeatCurrent() => setRepeatCurrent(!_repeatCurrent);
+
+  List<TrackMeta> _shuffled(List<TrackMeta> order) {
     final shuffled = List<TrackMeta>.from(order);
     if (shuffled.length > 1) {
       final random = Random();
@@ -98,32 +171,12 @@ class PlaybackController extends ChangeNotifier {
         shuffled[i] = shuffled[j];
         shuffled[j] = tmp;
       }
-      if (shuffled.first.id == order.first.id) {
-        final tmp = shuffled[0];
-        shuffled[0] = shuffled[shuffled.length - 1];
-        shuffled[shuffled.length - 1] = tmp;
-      }
     }
-    await _startQueue(shuffled, shuffleMode: true);
+    return shuffled;
   }
 
-  Future<void> playFromTrack(TrackMeta track, MusicLibrary library) async {
-    final order = library.playOrder();
-    final index = order.indexWhere((item) => item.id == track.id);
-    if (index == -1) {
-      await _startQueue([track], shuffleMode: false);
-    } else {
-      await _startQueue(order, shuffleMode: false, startIndex: index);
-    }
-  }
-
-  Future<void> _startQueue(
-    List<TrackMeta> queue, {
-    required bool shuffleMode,
-    int startIndex = 0,
-  }) async {
+  Future<void> _startQueue(List<TrackMeta> queue, {int startIndex = 0}) async {
     _queue = List.unmodifiable(queue);
-    _shuffleMode = shuffleMode;
     await _playIndex(startIndex);
   }
 

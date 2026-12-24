@@ -360,6 +360,12 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<List<GitCommit>> fetchRemoteCommits({
+    GitProgressCallback? onProgress,
+  }) {
+    return service.remoteCommits(limit: 50, onProgress: onProgress);
+  }
+
   Future<String?> createBackup({
     Directory? destinationDirectory,
     String? safTreeUri,

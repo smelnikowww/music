@@ -168,16 +168,18 @@ class AndroidJGitClient implements GitOperations {
     return result as String?;
   }
 
+  @override
   Future<List<GitCommit>> remoteCommits({
     required Directory repoDir,
     required String branch,
     GitAuth? auth,
     int limit = 50,
+    GitProgressCallback? onProgress,
   }) async {
-    final result = await _invoke('remoteCommits', {
+    final result = await _withProgress('remoteCommits', {
       ..._base(repoDir, branch, auth),
       'limit': limit.clamp(1, 200),
-    });
+    }, onProgress);
     if (result is! List) return const [];
     final commits = <GitCommit>[];
     for (final raw in result) {

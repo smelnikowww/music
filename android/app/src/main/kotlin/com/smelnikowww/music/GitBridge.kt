@@ -210,7 +210,7 @@ class GitBridge(private val progressChannel: MethodChannel? = null) {
 
     private fun remoteCommits(args: Map<String, Any?>): List<Map<String, Any?>> {
         Git.open(repoDir(args)).use { git ->
-            fetchWithGit(git, credentials(args))
+            fetchWithGit(git, credentials(args), progressMonitor())
             val repo = git.repository
             val branch = branch(args)
             val ref = repo.resolve("refs/remotes/origin/$branch")
