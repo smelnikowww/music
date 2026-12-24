@@ -9,18 +9,30 @@ import org.eclipse.jgit.api.ResetCommand
 import org.eclipse.jgit.api.errors.GitAPIException
 import org.eclipse.jgit.api.errors.TransportException
 import org.eclipse.jgit.lib.CommitBuilder
+import org.eclipse.jgit.lib.Constants
+import org.eclipse.jgit.lib.ObjectId
 import org.eclipse.jgit.lib.PersonIdent
 import org.eclipse.jgit.lib.ProgressMonitor
 import org.eclipse.jgit.lib.Ref
+import org.eclipse.jgit.lib.RefUpdate
 import org.eclipse.jgit.lib.Repository
 import org.eclipse.jgit.revwalk.RevWalk
+import org.eclipse.jgit.transport.FilterSpec
 import org.eclipse.jgit.transport.PushResult
 import org.eclipse.jgit.transport.RefLeaseSpec
 import org.eclipse.jgit.transport.RefSpec
 import org.eclipse.jgit.transport.RemoteRefUpdate
+import org.eclipse.jgit.transport.Transport
+import org.eclipse.jgit.transport.URIish
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider
+import org.eclipse.jgit.treewalk.TreeWalk
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class GitBridgeException(val code: String, message: String) : Exception(message)
@@ -126,18 +138,39 @@ class GitBridge(private val progressChannel: MethodChannel? = null) {
             val heads = lsRemoteHeads(remoteUrl, cp)
             val hasBranch = heads.containsKey("refs/heads/$branch")
             if (hasBranch) {
-                val clone = Git.cloneRepository()
-                    .setURI(remoteUrl)
-                    .setDirectory(dir)
-                    .setBranch(branch)
-                    .setCloneAllBranches(false)
-                    .setProgressMonitor(progressMonitor())
-                if (cp != null) clone.setCredentialsProvider(cp)
-                val git = clone.call()
-                try {
-                    configureRepo(git, remoteUrl)
-                } finally {
-                    git.close()
+                val github = parseGitHubRepo(remoteUrl)
+                if (github != null && args.str("token").isNotEmpty()) {
+                    dir.mkdirs()
+                    val git = Git.init().setDirectory(dir).setInitialBranch(branch).call()
+                    try {
+                        configureRepo(git, remoteUrl)
+                        val remoteSha = fetchGitHubPartialAndBlobs(
+                            git,
+                            github,
+                            branch,
+                            args.str("token"),
+                            cp,
+                            progressMonitor()
+                        )
+                        checkoutOrReset(git, branch, remoteSha)
+                    } finally {
+                        git.close()
+                    }
+                } else {
+                    val clone = Git.cloneRepository()
+                        .setURI(remoteUrl)
+                        .setDirectory(dir)
+                        .setBranch(branch)
+                        .setCloneAllBranches(false)
+                        .setTimeout(3600)
+                        .setProgressMonitor(progressMonitor())
+                    if (cp != null) clone.setCredentialsProvider(cp)
+                    val git = clone.call()
+                    try {
+                        configureRepo(git, remoteUrl)
+                    } finally {
+                        git.close()
+                    }
                 }
             } else if (heads.isNotEmpty()) {
                 throw GitBridgeException("branchMissing", "В репозитории нет ветки $branch.")
@@ -155,10 +188,22 @@ class GitBridge(private val progressChannel: MethodChannel? = null) {
                 configureRepo(git, remoteUrl)
                 val heads = lsRemoteHeads(remoteUrl, cp)
                 if (heads.containsKey("refs/heads/$branch")) {
-                    fetchWithGit(git, cp, progressMonitor())
-                    val remoteId = git.repository.resolve("refs/remotes/origin/$branch")
-                    if (remoteId != null) {
-                        checkoutOrReset(git, branch, remoteId.name)
+                    val github = parseGitHubRepo(remoteUrl)
+                    val remoteSha = if (github != null && args.str("token").isNotEmpty()) {
+                        fetchGitHubPartialAndBlobs(
+                            git,
+                            github,
+                            branch,
+                            args.str("token"),
+                            cp,
+                            progressMonitor()
+                        )
+                    } else {
+                        fetchWithGit(git, cp, progressMonitor())
+                        git.repository.resolve("refs/remotes/origin/$branch")?.name
+                    }
+                    if (remoteSha != null) {
+                        checkoutOrReset(git, branch, remoteSha)
                     }
                 } else if (heads.isNotEmpty()) {
                     throw GitBridgeException("branchMissing", "В репозитории нет ветки $branch.")
@@ -188,10 +233,251 @@ class GitBridge(private val progressChannel: MethodChannel? = null) {
         val cmd = git.fetch()
             .setRemote("origin")
             .setRemoveDeletedRefs(true)
-            .setTimeout(300)
+            .setTimeout(3600)
         if (cp != null) cmd.setCredentialsProvider(cp)
         if (monitor != null) cmd.setProgressMonitor(monitor)
         cmd.call()
+    }
+
+    private data class GitHubRepo(val owner: String, val name: String)
+
+    private fun parseGitHubRepo(remoteUrl: String): GitHubRepo? {
+        val trimmed = remoteUrl.trim()
+        if (trimmed.isEmpty()) return null
+        var path: String? = null
+        val scp = Regex(
+            "^(?:[^@/\\s]+@)?github\\.com:(.+)$",
+            RegexOption.IGNORE_CASE
+        ).find(trimmed)
+        if (scp != null) {
+            path = scp.groupValues[1]
+        } else {
+            try {
+                val uri = URI(trimmed)
+                val scheme = uri.scheme?.lowercase()
+                val host = uri.host?.lowercase()
+                if ((scheme == "https" || scheme == "http" || scheme == "ssh") && host == "github.com") {
+                    path = uri.path?.removePrefix("/")
+                }
+            } catch (_: Exception) {
+                return null
+            }
+        }
+        var clean = path ?: return null
+        clean = clean.trim('/')
+        if (clean.endsWith(".git")) clean = clean.dropLast(4)
+        val parts = clean.split('/').filter { it.isNotEmpty() }
+        if (parts.size != 2) return null
+        return GitHubRepo(parts[0], parts[1])
+    }
+
+    private fun originUrl(repo: Repository): String =
+        repo.config.getString("remote", "origin", "url")
+            ?: throw GitBridgeException("commandFailed", "Не настроен адрес удалённого репозитория origin.")
+
+    private fun openGitHubConnection(url: String, token: String, accept: String): HttpURLConnection {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 30_000
+        connection.readTimeout = 300_000
+        connection.instanceFollowRedirects = true
+        connection.setRequestProperty("User-Agent", "MusicApp")
+        connection.setRequestProperty("Accept", accept)
+        connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+        if (token.isNotEmpty()) {
+            connection.setRequestProperty("Authorization", "Bearer $token")
+        }
+        return connection
+    }
+
+    private fun downloadGitHubBlob(
+        github: GitHubRepo,
+        sha: String,
+        token: String,
+        target: File,
+        onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> }
+    ) {
+        val url = "https://api.github.com/repos/${github.owner}/${github.name}/git/blobs/$sha"
+        var lastError: Throwable? = null
+        for (attempt in 1..3) {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = openGitHubConnection(url, token, "application/vnd.github.raw+json")
+                val code = connection.responseCode
+                if (code != 200) {
+                    val body = try {
+                        connection.errorStream?.bufferedReader()?.use { it.readText().take(500) } ?: ""
+                    } catch (_: Throwable) {
+                        ""
+                    }
+                    connection.disconnect()
+                    connection = null
+                    when (code) {
+                        401, 403 -> throw GitBridgeException(
+                            "authFailed",
+                            "GitHub отклонил загрузку медиа ($code). Проверьте PAT и его права Contents: Read."
+                        )
+                        404 -> throw GitBridgeException(
+                            "commandFailed",
+                            "Объект $sha не найден в GitHub."
+                        )
+                        else -> throw IOException("GitHub HTTP $code${if (body.isEmpty()) "" else ": $body"}")
+                    }
+                }
+                val totalBytes = connection.contentLengthLong
+                connection.inputStream.use { input ->
+                    target.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var downloaded = 0L
+                        var lastEmit = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmit >= 250L) {
+                                lastEmit = now
+                                onProgress(downloaded, totalBytes)
+                            }
+                        }
+                        onProgress(downloaded, totalBytes)
+                    }
+                }
+                return
+            } catch (e: GitBridgeException) {
+                throw e
+            } catch (e: Throwable) {
+                lastError = e
+                target.delete()
+                if (attempt < 3) {
+                    try {
+                        Thread.sleep(1500L * attempt)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                    }
+                }
+            } finally {
+                connection?.disconnect()
+            }
+        }
+        throw IOException(
+            "Не удалось скачать объект $sha из GitHub: ${lastError?.message ?: "неизвестная ошибка"}",
+            lastError
+        )
+    }
+
+    /**
+     * Fetches only commits and trees (blob:none), then downloads missing blobs
+     * individually through the GitHub API. This avoids one huge JGit pack file
+     * for large music libraries and lets each track download be retried.
+     */
+    private fun fetchGitHubPartialAndBlobs(
+        git: Git,
+        github: GitHubRepo,
+        branch: String,
+        token: String,
+        cp: UsernamePasswordCredentialsProvider?,
+        monitor: ProgressMonitor
+    ): String {
+        val repo = git.repository
+        val transport = Transport.open(repo, URIish("https://github.com/${github.owner}/${github.name}.git"))
+        try {
+            if (cp != null) transport.setCredentialsProvider(cp)
+            transport.setTimeout(900)
+            transport.setFetchThin(true)
+            transport.setFilterSpec(FilterSpec.fromFilterLine("blob:none"))
+            val refSpec = RefSpec("+refs/heads/$branch:refs/remotes/origin/$branch")
+            val result = transport.fetch(monitor, listOf(refSpec))
+            val remoteRef = result.getAdvertisedRef("refs/heads/$branch")
+                ?: result.advertisedRefs.firstOrNull { it.name == "refs/heads/$branch" }
+                ?: throw GitBridgeException("branchMissing", "В удалённом репозитории нет ветки $branch.")
+            val remoteId = remoteRef.objectId
+            val update = repo.updateRef("refs/remotes/origin/$branch")
+            update.setNewObjectId(remoteId)
+            val updateResult = update.forceUpdate()
+            if (updateResult == RefUpdate.Result.LOCK_FAILURE) {
+                throw GitBridgeException("commandFailed", "Не удалось обновить ссылку Git.")
+            }
+
+            val missing = LinkedHashSet<ObjectId>()
+            RevWalk(repo).use { rw ->
+                val commit = rw.parseCommit(remoteId)
+                TreeWalk(repo).use { walk ->
+                    walk.addTree(commit.tree)
+                    walk.isRecursive = true
+                    while (walk.next()) {
+                        if (walk.getFileMode(0).objectType == Constants.OBJ_BLOB) {
+                            val id = walk.getObjectId(0)
+                            if (!repo.objectDatabase.has(id)) {
+                                missing.add(id)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (missing.isNotEmpty()) {
+                val tempDir = File(repo.directory, "music-tmp")
+                tempDir.mkdirs()
+                tempDir.listFiles()?.forEach { it.delete() }
+                val inserter = repo.newObjectInserter()
+                try {
+                    var index = 0
+                    val totalFiles = missing.size
+                    for (id in missing) {
+                        index++
+                        val fileIndex = index
+                        emitProgress(
+                            "Получение медиа из GitHub…",
+                            ((fileIndex - 1) * 100) / totalFiles,
+                            100,
+                            "$fileIndex / $totalFiles"
+                        )
+                        val temp = File(tempDir, "blob-${id.name}.tmp")
+                        try {
+                            downloadGitHubBlob(github, id.name, token, temp) { downloaded, totalBytes ->
+                                val fileFraction = if (totalBytes > 0) {
+                                    (downloaded.toDouble() / totalBytes).coerceIn(0.0, 1.0)
+                                } else {
+                                    0.0
+                                }
+                                val overall = ((fileIndex - 1) + fileFraction) / totalFiles
+                                val detail = if (totalBytes > 0) {
+                                    "$fileIndex / $totalFiles · ${formatMegabytes(downloaded)} / ${formatMegabytes(totalBytes)} МБ"
+                                } else {
+                                    "$fileIndex / $totalFiles · ${formatMegabytes(downloaded)} МБ"
+                                }
+                                emitProgress(
+                                    "Получение медиа из GitHub…",
+                                    (overall * 100).toInt().coerceIn(0, 100),
+                                    100,
+                                    detail
+                                )
+                            }
+                            FileInputStream(temp).use { input ->
+                                inserter.insert(Constants.OBJ_BLOB, temp.length(), input)
+                            }
+                        } finally {
+                            temp.delete()
+                        }
+                        emitProgress(
+                            "Получение медиа из GitHub…",
+                            (fileIndex * 100) / totalFiles,
+                            100,
+                            "$fileIndex / $totalFiles"
+                        )
+                    }
+                    inserter.flush()
+                } finally {
+                    inserter.close()
+                    tempDir.deleteRecursively()
+                }
+            }
+            return remoteId.name
+        } finally {
+            transport.close()
+        }
     }
 
     private fun fetch(args: Map<String, Any?>): Any? {
@@ -321,14 +607,20 @@ class GitBridge(private val progressChannel: MethodChannel? = null) {
         }
     }
 
-    private fun emitProgress(title: String, completed: Int, total: Int) {
+    private fun emitProgress(title: String, completed: Int, total: Int, detail: String? = null) {
         mainHandler.post {
-            progressChannel?.invokeMethod(
-                "progress",
-                mapOf("title" to title, "completed" to completed, "total" to total)
+            val payload = mutableMapOf<String, Any?>(
+                "title" to title,
+                "completed" to completed,
+                "total" to total
             )
+            if (detail != null) payload["detail"] = detail
+            progressChannel?.invokeMethod("progress", payload)
         }
     }
+
+    private fun formatMegabytes(bytes: Long): String =
+        String.format(Locale.US, "%.1f", bytes / 1024.0 / 1024.0)
 
     private fun progressMonitor(): ProgressMonitor = object : ProgressMonitor {
         private var title: String = ""
@@ -368,7 +660,7 @@ class GitBridge(private val progressChannel: MethodChannel? = null) {
             val cmd = git.push()
                 .setRemote("origin")
                 .setRefSpecs(RefSpec("HEAD:refs/heads/$branch"))
-                .setTimeout(300)
+                .setTimeout(3600)
                 .setProgressMonitor(progressMonitor())
             credentials(args)?.let { cmd.setCredentialsProvider(it) }
             pushStatusError(cmd.call())
@@ -385,7 +677,7 @@ class GitBridge(private val progressChannel: MethodChannel? = null) {
                 .setRefSpecs(RefSpec("HEAD:refs/heads/$branch"))
                 .setForce(true)
                 .setRefLeaseSpecs(RefLeaseSpec("refs/heads/$branch", expected))
-                .setTimeout(300)
+                .setTimeout(3600)
                 .setProgressMonitor(progressMonitor())
             credentials(args)?.let { cmd.setCredentialsProvider(it) }
             pushStatusError(cmd.call())
@@ -395,8 +687,23 @@ class GitBridge(private val progressChannel: MethodChannel? = null) {
 
     private fun resetToRemote(args: Map<String, Any?>): Any? {
         Git.open(repoDir(args)).use { git ->
-            fetchWithGit(git, credentials(args), progressMonitor())
             val branch = branch(args)
+            val cp = credentials(args)
+            val monitor = progressMonitor()
+            val github = parseGitHubRepo(originUrl(git.repository))
+            if (github != null && args.str("token").isNotEmpty()) {
+                fetchGitHubPartialAndBlobs(
+                    git,
+                    github,
+                    branch,
+                    args.str("token"),
+                    cp,
+                    monitor
+                )
+            } else {
+                fetchWithGit(git, cp, monitor)
+            }
+            emitProgress("Обновление файлов…", 0, 0)
             val remote = git.repository.resolve("refs/remotes/origin/$branch")
                 ?: throw GitBridgeException("branchMissing", "В удалённом репозитории нет ветки $branch.")
             git.reset().setMode(ResetCommand.ResetType.HARD).setRef(remote.name).call()
@@ -444,7 +751,7 @@ class GitBridge(private val progressChannel: MethodChannel? = null) {
                 .setRefSpecs(RefSpec("${newId.name}:refs/heads/$branch"))
                 .setForce(true)
                 .setRefLeaseSpecs(RefLeaseSpec("refs/heads/$branch", remote))
-                .setTimeout(300)
+                .setTimeout(3600)
                 .setProgressMonitor(progressMonitor())
             credentials(args)?.let { cmd.setCredentialsProvider(it) }
             pushStatusError(cmd.call())
@@ -460,12 +767,19 @@ class GitBridge(private val progressChannel: MethodChannel? = null) {
     }
 
     private fun mapException(error: Throwable, args: Map<String, Any?>): GitBridgeException {
-        val raw = (error.message ?: error.toString())
+        val raw = redact(error.message ?: error.toString(), args)
+        val detail = raw.replace(Regex("\\s+"), " ").take(400)
         return when {
             error is GitBridgeException -> GitBridgeException(error.code, raw)
             error is TransportException || error is GitAPIException || error is IOException ->
-                GitBridgeException(classifyMessage(raw), "Операция Git завершилась с ошибкой.")
-            else -> GitBridgeException("commandFailed", "Операция Git завершилась с ошибкой.")
+                GitBridgeException(
+                    classifyMessage(raw),
+                    "Операция Git завершилась с ошибкой: $detail"
+                )
+            else -> GitBridgeException(
+                "commandFailed",
+                "Операция Git завершилась с ошибкой (${error.javaClass.simpleName}): $detail"
+            )
         }
     }
 
@@ -478,10 +792,12 @@ class GitBridge(private val progressChannel: MethodChannel? = null) {
                 lower.contains("username") && lower.contains("password") -> "authFailed"
             lower.contains("unknownhost") || lower.contains("could not resolve") ||
                 lower.contains("connection") || lower.contains("timed out") ||
-                lower.contains("network") || lower.contains("unable to access") -> "network"
+                lower.contains("timeout") || lower.contains("network") ||
+                lower.contains("unable to access") || lower.contains("failed to download") -> "network"
             lower.contains("non-fast-forward") || lower.contains("rejected") ||
                 lower.contains("lease") || lower.contains("stale") ||
                 lower.contains("expected") || lower.contains("fetch first") -> "nonFastForward"
+            lower.contains("no space left") || lower.contains("enospc") -> "commandFailed"
             else -> "commandFailed"
         }
     }

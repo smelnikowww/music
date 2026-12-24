@@ -278,7 +278,6 @@ class MusicService {
       );
     }
     if (!await repoConfigArchive.exists()) {
-      await git.fetch(branch: settings.branch, auth: auth, repoDir: repoDir);
       await git.resetToRemote(
         repoDir: repoDir,
         branch: settings.branch,

@@ -28,6 +28,7 @@ class AndroidJGitClient implements GitOperations {
     if (title.isEmpty) return null;
     final completed = map['completed'];
     final total = map['total'];
+    final rawDetail = map['detail']?.toString();
     double? fraction;
     if (completed is num && total is num && total > 0) {
       fraction = (completed / total).clamp(0.0, 1.0).toDouble();
@@ -36,7 +37,9 @@ class AndroidJGitClient implements GitOperations {
       GitProgress(
         stage: localizeGitProgressTitle(title),
         fraction: fraction,
-        detail: total is num && total > 0 ? '${completed ?? 0}/$total' : null,
+        detail: rawDetail != null && rawDetail.isNotEmpty
+            ? rawDetail
+            : (total is num && total > 0 ? '${completed ?? 0}/$total' : null),
       ),
     );
     return null;
