@@ -354,8 +354,24 @@ class GitClient implements GitOperations {
     return commits;
   }
 
+  Future<String> originUrl({required Directory repoDir}) async {
+    final result = await _run(
+      ['config', '--get', 'remote.origin.url'],
+      workingDirectory: repoDir.path,
+      allowFailure: true,
+    );
+    final url = result.stdout.trim();
+    if (result.exitCode != 0 || url.isEmpty) {
+      throw const GitException(
+        GitErrorCode.commandFailed,
+        'Не настроен адрес удалённого репозитория origin.',
+      );
+    }
+    return url;
+  }
+
   @override
-  Future<SyncSnapshot> fetchAndInspect({
+  Future<SyncSnapshot> inspectRemote({
     required Directory repoDir,
     required String branch,
     GitAuth? auth,
@@ -363,36 +379,47 @@ class GitClient implements GitOperations {
     GitProgressCallback? onProgress,
   }) async {
     await validateBranchName(branch);
-    await fetch(
-      branch: branch,
+    onProgress?.call(const GitProgress(stage: 'Проверка удалённой ветки…'));
+    final local = await localHead(repoDir: repoDir);
+    final remoteTracked = await remoteHead(branch, repoDir: repoDir);
+    final dirty = await isWorkingTreeDirty(repoDir: repoDir);
+    final remoteUrl = await originUrl(repoDir: repoDir);
+    final heads = await lsRemoteHeads(
+      remoteUrl: remoteUrl,
       auth: auth,
       repoDir: repoDir,
-      onProgress: onProgress,
     );
-    final local = await localHead(repoDir: repoDir);
-    final remote = await remoteHead(branch, repoDir: repoDir);
-    final dirty = await isWorkingTreeDirty(repoDir: repoDir);
+    final remote = heads['refs/heads/$branch'];
 
     final SyncRelation relation;
     if (local == remote) {
       relation = SyncRelation.upToDate;
-    } else if (local == null) {
-      relation = SyncRelation.remoteAhead;
     } else if (remote == null) {
       relation = SyncRelation.localAhead;
-    } else if (await isAncestor(
-      ancestor: local,
-      descendant: remote,
-      repoDir: repoDir,
-    )) {
+    } else if (local == null) {
       relation = SyncRelation.remoteAhead;
-    } else if (await isAncestor(
-      ancestor: remote,
-      descendant: local,
-      repoDir: repoDir,
-    )) {
-      relation = SyncRelation.localAhead;
+    } else if (remoteTracked == remote) {
+      if (await isAncestor(
+        ancestor: local,
+        descendant: remote,
+        repoDir: repoDir,
+      )) {
+        relation = SyncRelation.remoteAhead;
+      } else if (await isAncestor(
+        ancestor: remote,
+        descendant: local,
+        repoDir: repoDir,
+      )) {
+        relation = SyncRelation.localAhead;
+      } else {
+        relation = SyncRelation.diverged;
+      }
+    } else if (local == remoteTracked) {
+      // The remote moved since the last fetch, but there are no local commits.
+      // The objects are intentionally not downloaded until an explicit pull.
+      relation = SyncRelation.remoteAhead;
     } else {
+      // Both local and remote have new commits since the last fetch.
       relation = SyncRelation.diverged;
     }
 

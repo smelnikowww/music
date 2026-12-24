@@ -206,17 +206,19 @@ class AndroidJGitClient implements GitOperations {
   }
 
   @override
-  Future<SyncSnapshot> fetchAndInspect({
+  Future<SyncSnapshot> inspectRemote({
     required Directory repoDir,
     required String branch,
     GitAuth? auth,
     bool localStateChanges = false,
     GitProgressCallback? onProgress,
   }) async {
-    final result = await _withProgress('fetchAndInspect', {
+    await validateBranchName(branch);
+    onProgress?.call(const GitProgress(stage: 'Проверка удалённой ветки…'));
+    final result = await _invoke('inspectRemote', {
       ..._base(repoDir, branch, auth),
       'localStateChanges': localStateChanges,
-    }, onProgress);
+    });
     final map = Map<dynamic, dynamic>.from(result as Map);
     final relationName = map['relation'] as String;
     final relation = SyncRelation.values.firstWhere(

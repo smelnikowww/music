@@ -17,6 +17,7 @@ import '../sync/android_jgit_client.dart';
 import '../sync/git_client.dart';
 import '../sync/git_models.dart';
 import '../sync/git_operations.dart';
+import '../sync/github_commits.dart';
 
 enum MusicServiceErrorCode {
   notInitialized,
@@ -337,6 +338,19 @@ class MusicService {
     GitProgressCallback? onProgress,
   }) async {
     _requireSession();
+    final slug = GitHubRepoSlug.tryParse(settings.repoUrl);
+    if (slug != null) {
+      // GitHub API returns actual remote history without a Git fetch, so
+      // simply viewing commits never downloads media archives.
+      return fetchGitHubCommits(
+        owner: slug.owner,
+        repo: slug.name,
+        branch: settings.branch,
+        token: _auth?.token,
+        limit: limit,
+        onProgress: onProgress,
+      );
+    }
     return git.remoteCommits(
       repoDir: repoDir,
       branch: settings.branch,
@@ -348,7 +362,7 @@ class MusicService {
 
   Future<SyncSnapshot> checkRemote({GitProgressCallback? onProgress}) async {
     _requireSession();
-    return git.fetchAndInspect(
+    return git.inspectRemote(
       repoDir: repoDir,
       branch: settings.branch,
       auth: _auth,

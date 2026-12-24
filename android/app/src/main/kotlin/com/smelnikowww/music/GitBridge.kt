@@ -52,7 +52,7 @@ class GitBridge(private val progressChannel: MethodChannel? = null) {
             "fetch" -> fetch(args)
             "remoteHead" -> remoteHead(args)
             "remoteCommits" -> remoteCommits(args)
-            "fetchAndInspect" -> fetchAndInspect(args)
+            "inspectRemote" -> inspectRemote(args)
             "commitFile" -> commitFile(args)
             "commitAll" -> commitAll(args)
             "push" -> push(args)
@@ -248,19 +248,22 @@ class GitBridge(private val progressChannel: MethodChannel? = null) {
             status.missing.isNotEmpty()
     }
 
-    private fun fetchAndInspect(args: Map<String, Any?>): Map<String, Any?> {
+    private fun inspectRemote(args: Map<String, Any?>): Map<String, Any?> {
         Git.open(repoDir(args)).use { git ->
-            fetchWithGit(git, credentials(args), progressMonitor())
             val repo = git.repository
             val branch = branch(args)
             val local = repo.resolve("HEAD")?.name
-            val remote = repo.resolve("refs/remotes/origin/$branch")?.name
+            val remoteTracked = repo.resolve("refs/remotes/origin/$branch")?.name
             val dirty = isWorkingTreeDirty(repo)
+            val remoteUrl = repo.config.getString("remote", "origin", "url")
+                ?: throw GitBridgeException("commandFailed", "Не настроен адрес удалённого репозитория origin.")
+            val heads = lsRemoteHeads(remoteUrl, credentials(args))
+            val remote = heads["refs/heads/$branch"]
             val relation = when {
                 local == remote -> "upToDate"
-                local == null -> "remoteAhead"
                 remote == null -> "localAhead"
-                else -> {
+                local == null -> "remoteAhead"
+                remoteTracked == remote -> {
                     RevWalk(repo).use { rw ->
                         val localCommit = rw.parseCommit(repo.resolve(local))
                         val remoteCommit = rw.parseCommit(repo.resolve(remote))
@@ -271,6 +274,8 @@ class GitBridge(private val progressChannel: MethodChannel? = null) {
                         }
                     }
                 }
+                local == remoteTracked -> "remoteAhead"
+                else -> "diverged"
             }
             return mapOf(
                 "localHead" to local,

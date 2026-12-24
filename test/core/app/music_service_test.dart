@@ -104,9 +104,23 @@ void main() {
         ..writeAsBytesSync(List.generate(2048, (i) => i % 251));
       await a.importTracks([file2]);
       await a.commitAndPush();
-      final snapshot = await b.checkRemote();
+      final client = GitClient();
+      final trackedBefore = await client.remoteHead('main', repoDir: b.repoDir);
+      final checkProgress = <GitProgress>[];
+      final snapshot = await b.checkRemote(onProgress: checkProgress.add);
       expect(snapshot.relation, SyncRelation.remoteAhead);
       expect(snapshot.canPullCleanly, isTrue);
+      expect(snapshot.remoteHead, isNot(trackedBefore));
+      // Checking the cloud is lightweight: it must not fetch media blobs or
+      // advance the remote-tracking ref.
+      expect(
+        await client.remoteHead('main', repoDir: b.repoDir),
+        trackedBefore,
+      );
+      expect(
+        checkProgress.any((p) => p.stage.contains('Получение данных')),
+        isFalse,
+      );
       await b.pullClean();
       expect(b.library.tracks, hasLength(2));
       expect(b.library.playOrder().map((t) => t.id), contains(firstId));

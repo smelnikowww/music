@@ -31,7 +31,7 @@ abstract interface class GitOperations {
     GitProgressCallback? onProgress,
   });
 
-  Future<SyncSnapshot> fetchAndInspect({
+  Future<SyncSnapshot> inspectRemote({
     required Directory repoDir,
     required String branch,
     GitAuth? auth,
