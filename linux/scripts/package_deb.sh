@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 BUNDLE="${1:-${ROOT}/build/linux/x64/release/bundle}"
-VERSION="${2:-1.0.0}"
+VERSION="${2:-1.1.0}"
 OUT_DIR="${3:-${ROOT}/build/linux/deb}"
 ARCH="amd64"
 
